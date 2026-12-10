@@ -18,6 +18,7 @@ import {
 } from "@platforma-sdk/model";
 import { kind } from "@platforma-open/milaboratories.3d-structure-clustering.kind";
 import { blockDataModel } from "./dataModel";
+import { applyParams, deriveTemplateParams } from "./params";
 import type { AlignmentType, BlockArgs, BlockData, ClusteringMode } from "./types";
 
 export * from "./types";
@@ -119,24 +120,8 @@ export function defaultBlockLabelFor(args: Partial<BlockData>): string {
 
 export const platforma = BlockModelV3.create({ dataModel: blockDataModel, kind })
 
-  /**
-   * The init-params projection — the inverse of `init` in `dataModel.ts`. It
-   * names exactly the fields the kind's `BlockParams` declares, so exporting a
-   * block to a template and applying that template round-trips.
-   *
-   * `dataset` goes with them, so a project made from the template clusters the
-   * structures of the block the original one read. `cpu` and `mem` describe the
-   * machine a run gets, not the analysis. `customBlockLabel` and the view state
-   * are not configuration.
-   */
-  .templateParams((data) => ({
-    dataset: data.dataset,
-    clusteringMode: data.clusteringMode,
-    alignmentType: data.alignmentType,
-    tmScoreThreshold: data.tmScoreThreshold,
-    coverageThreshold: data.coverageThreshold,
-    cdrh3FlankResidues: data.cdrh3FlankResidues,
-  }))
+  .templateParams(deriveTemplateParams)
+  .applyParams(applyParams)
 
   .args<BlockArgs>((data) => {
     if (data.dataset === undefined) throw new Error("Select a dataset");
