@@ -1,5 +1,14 @@
 # @platforma-open/milaboratories.3d-structure-clustering.ui
 
+## 1.1.6
+
+### Patch Changes
+
+- 6a56a89: Update the SDK to model and UI 1.97.0.
+- Updated dependencies [afe69d9]
+- Updated dependencies [6a56a89]
+  - @platforma-open/milaboratories.3d-structure-clustering.model@1.3.0
+
 ## 1.1.5
 
 ### Patch Changes
