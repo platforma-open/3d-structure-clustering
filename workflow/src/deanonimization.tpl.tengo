@@ -5,32 +5,14 @@
 self := import("@platforma-sdk/workflow-tengo:tpl")
 smart := import("@platforma-sdk/workflow-tengo:smart")
 pt := import("@platforma-sdk/workflow-tengo:pt")
-maps := import("@platforma-sdk/workflow-tengo:maps")
+units := import("@platforma-sdk/workflow-tengo:units")
+json := import("json")
+text := import("text")
 
 self.defineOutputs("deanonimizedTsv")
 
 self.awaitState("clusteringResult", "ResourceReady")
 self.awaitState("mapping", "ResourceReady")
-
-// when/then/otherwise chain that rewrites every anonymized value back to its
-// original. Empty mapping is a no-op pass-through.
-buildReplaceExpression := func(colExpr, mapping) {
-	if len(mapping) == 0 {
-		return colExpr
-	}
-
-	whenExpr := undefined
-	maps.forEach(mapping, func(oldVal, newVal) {
-		condition := colExpr.eq(pt.lit(oldVal))
-		if is_undefined(whenExpr) {
-			whenExpr = pt.when(condition).then(pt.lit(newVal))
-		} else {
-			whenExpr = whenExpr.when(condition).then(pt.lit(newVal))
-		}
-	})
-
-	return whenExpr.otherwise(colExpr)
-}
 
 self.body(func(args) {
 	mappingJson := undefined
@@ -45,16 +27,24 @@ self.body(func(args) {
 
 	deanonimizedTsv := args.clusteringResult
 	if !is_undefined(deanonimizedTsv) {
-		wf := pt.workflow().mem("8GiB").cpu(2)
+		wf := pt.workflow().memFloor(8 * units.GiB).cpu(2)
 
 		df := wf.frame(deanonimizedTsv, {
 			xsvType: "tsv",
 			inferSchema: false
 		})
 
-		df = df.withColumns(
-			buildReplaceExpression(pt.col("sampleId"), mappingJson).alias("sampleId")
-		)
+		// A nested condition per sample overflows the template stack on large tables.
+		if len(mappingJson) > 0 {
+			rows := []
+			for id, label in mappingJson {
+				rows = append(rows, string(json.encode({id: id, label: label})))
+			}
+			lookup := wf.frame(text.join(rows, "\n"), {format: "ndjson"})
+			df = df.join(lookup, {how: "left", leftOn: "sampleId", rightOn: "id"}).
+				withColumns(pt.col("label").fillNull(pt.col("sampleId")).alias("sampleId")).
+				select("sampleId", "clusterId", "abundance", "abundance_fraction")
+		}
 
 		df.save("result.tsv")
 		ptResult := wf.run()

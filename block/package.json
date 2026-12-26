@@ -50,7 +50,7 @@
       "support": "mailto:support@milaboratories.com",
       "description": "Clusters predicted antibody 3D structures by 3Di+AA similarity using FoldSeek; emits per-cluster centroid PDBs, cluster size and radius.",
       "longDescription": "file:../docs/description.md",
-      "changelog": "file:../CHANGELOG.md",
+      "changelog": "file:CHANGELOG.md",
       "tags": [
         "airr",
         "downstream",

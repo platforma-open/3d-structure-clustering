@@ -3,7 +3,7 @@
 
 self := import("@platforma-sdk/workflow-tengo:tpl")
 ll := import("@platforma-sdk/workflow-tengo:ll")
-exec := import("@platforma-sdk/workflow-tengo:exec")
+resources := import(":resources")
 assets := import("@platforma-sdk/workflow-tengo:assets")
 maps := import("@platforma-sdk/workflow-tengo:maps")
 
@@ -56,7 +56,6 @@ self.body(func(inputs) {
 	alignmentType := is_undefined(inputs.alignmentType) ? "full_pdb_aa" : inputs.alignmentType
 	cdrh3Flank := is_undefined(inputs.cdrh3FlankResidues) ? 5 : inputs.cdrh3FlankResidues
 	cpu := is_undefined(inputs.cpu) ? 16 : inputs.cpu
-	memGiB := is_undefined(inputs.mem) ? 32 : inputs.mem
 
 	// Stage each PDB under a synthetic, FoldSeek-safe filename and carry the
 	// clonotypeKey -> staged_filename mapping in the manifest.
@@ -82,8 +81,9 @@ self.body(func(inputs) {
 	totalRows := len(stagedFiles)
 
 	if totalRows == 0 {
-		emptyRun := exec.builder().
+		emptyRun := resources.command().
 			software(createEmptyFilesSw).
+			cpu(1).mem("2GiB").
 			arg("--output-dir").arg("results").
 			saveFile("results/cluster_assignments.tsv").
 			saveFile("results/cluster_summary.tsv").
@@ -121,7 +121,7 @@ self.body(func(inputs) {
 	// remain full antibodies.
 	alignStagedFiles := stagedFiles
 	if alignmentType == "cdrh3" {
-		sliceBuilder := exec.builder().
+		sliceBuilder := resources.command().
 			software(extractCdrh3Sw).
 			cpu(cpu).mem("2GiB").
 			addFiles(stagedFiles).
@@ -156,9 +156,9 @@ self.body(func(inputs) {
 	// `easy-linclust` is kmer-based on the 3Di alphabet — its threshold maps
 	// to `--min-seq-id` (3Di identity), and `--alignment-type` / TM-score don't
 	// apply. `easy-cluster` uses TM-align scoring.
-	fsBuilder := exec.builder().
+	fsBuilder := resources.command().
 		software(foldseekSw).
-		cpu(cpu).mem(string(memGiB) + "GiB").
+		cpu(cpu).mem(string(resources.foldseekGiB(totalRows, inputs.mem)) + "GiB").
 		addFiles(alignStagedFiles).
 		arg(mode).
 		arg("pdbs").
@@ -192,12 +192,12 @@ self.body(func(inputs) {
 	// TM-distances. Keeping them separate means cdrh3 mode reports the loop
 	// distance the user actually filtered on while still serving full
 	// structures from `centroidPdbsMap`.
-	procBuilder := exec.builder().
+	procBuilder := resources.command().
 		software(processResultsSw).
-		cpu(cpu).mem("4GiB").
+		resources({ onCPU: { cpu: cpu, ram: resources.resultsRam(totalRows) } }).
 		addFiles(stagedFiles).
 		addFile("cluster.tsv", clusterTsv).
-		addFile("clone_table.tsv", inputs.abundanceTsv).
+		addFile("clone_table.tsv", inputs.abundanceTsv, { tag: "records" }).
 		writeFile("manifest.tsv", manifestContent).
 		arg("--cluster-tsv").arg("cluster.tsv").
 		arg("--manifest").arg("manifest.tsv").
@@ -215,7 +215,7 @@ self.body(func(inputs) {
 
 	if !is_undefined(inputs.clonotypeLabelsTsv) {
 		procBuilder.
-			addFile("clonotype_labels.tsv", inputs.clonotypeLabelsTsv).
+			addFile("clonotype_labels.tsv", inputs.clonotypeLabelsTsv, { tag: "records" }).
 			arg("--labels-tsv").arg("clonotype_labels.tsv")
 	}
 

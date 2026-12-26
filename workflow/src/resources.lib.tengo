@@ -1,0 +1,37 @@
+exec := import("@platforma-sdk/workflow-tengo:exec")
+limits := import("@platforma-sdk/workflow-tengo:exec.limits")
+constants := import("@platforma-sdk/workflow-tengo:exec.constants")
+f := import("@platforma-sdk/workflow-tengo:exec.formula")
+
+// On queues without OOM reporting, keep the initial grant instead of
+// starting with the largest fallback.
+commandForQueue := func(canRetry) {
+	cmd := exec.builder()
+	if canRetry(constants.HEAVY_QUEUE) {
+		cmd.oomRetry()
+	}
+	return cmd
+}
+
+// The staged map already gives us the exact structure count. Foldseek
+// peaked below 1.2 GiB through 100k structures across supported modes.
+foldseekGiB := func(count, override) {
+	if !is_undefined(override) { return override }
+	// 3 GiB plus 16 KiB per structure, rounded up to whole GiB.
+	return 3 + (count + 65535) / 65536
+}
+
+// The pandas join and per-sample grouping scale with abundance rows.
+// The label dictionary stays live throughout that join. Count only these
+// TSVs, never the PDB files or the Foldseek assignment table.
+resultsRam := func(count) {
+	return f.lineCount("records").times(384).plus(f.gib(1)).plus(count * 16384).
+		atLeast(f.gib(4)).staticFallback(f.gib(4))
+}
+
+export {
+	command: func() { return commandForQueue(limits.oomFallbacksSupported) },
+	commandForQueue: commandForQueue,
+	foldseekGiB: foldseekGiB,
+	resultsRam: resultsRam
+}
