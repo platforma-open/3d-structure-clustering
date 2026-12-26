@@ -1,0 +1,45 @@
+test := import("@platforma-sdk/workflow-tengo:test")
+f := import("@platforma-sdk/workflow-tengo:exec.formula")
+units := import("@platforma-sdk/workflow-tengo:units")
+fallback := import("@platforma-sdk/workflow-tengo:exec.fallback")
+resources := import(":resources")
+
+TestFoldseek := func() {
+	test.isEqual(4, resources.foldseekGiB(1, undefined))
+	test.isEqual(4, resources.foldseekGiB(65536, undefined))
+	test.isEqual(5, resources.foldseekGiB(65537, undefined))
+	test.isEqual(32, resources.foldseekGiB(100000, 32))
+}
+
+TestResults := func() {
+	ram := resources.resultsRam(1000)
+	test.isEqual(4 * units.GiB, f.fallbackOf(ram))
+	for labels in [false, true] {
+		records := labels ? ["a.tsv", "l.tsv"] : ["a.tsv"]
+		ast := f.resolveAst(ram, { records: records }, append(records, "s1.pdb", "cluster.tsv"))
+		small := { lineCount: func(files) { return 1 } }
+		test.isEqual(4 * units.GiB, f.evaluateResource(ast, small, "ram"))
+		// 30M sample-cluster pairs peaked at 4.99 GiB. With 15M labels
+		// the sparse join peaked at 4.93 GiB and OOMed at 4 GiB.
+		large := { lineCount: func(files) {
+			test.isEqual(records, files)
+			return 30000001 + (labels ? 15000001 : 0)
+		} }
+		request := f.evaluateResource(ast, large, "ram")
+		test.isTrue(request >= int(2 * 4.99 * units.GiB))
+	}
+}
+
+TestRetryRequests := func() {
+	for enabled in [false, true] {
+		cmd := resources.commandForQueue(func(queue) {
+			test.isEqual("heavy", queue)
+			return enabled
+		}).resources({ onCPU: { cpu: 2, ram: resources.resultsRam(1000) } })
+		for i, factor in (enabled ? [1, 2, 4] : [1]) {
+			if i > 0 { cmd = cmd._fallbackEntries().OOM[0].builder }
+			test.isEqual(factor * 4 * units.GiB, fallback.ramBytes(cmd._ramRequest()))
+		}
+		test.isTrue(is_undefined(cmd._fallbackEntries()))
+	}
+}
